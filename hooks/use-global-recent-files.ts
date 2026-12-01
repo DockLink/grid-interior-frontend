@@ -11,6 +11,9 @@ import { mapProjectFilesList } from "@/lib/files/map-project-file-record";
 import { queryKeys } from "@/lib/query/keys";
 import { mapWithConcurrency } from "@/lib/utils";
 
+const RECENT_FILES_STALE_MS = 5 * 60_000;
+const RECENT_FILES_GC_MS = 15 * 60_000;
+
 export function useGlobalRecentFiles() {
   const { projects, isLoading: projectsLoading } = useProjects({
     status: "ACTIVE",
@@ -46,7 +49,11 @@ export function useGlobalRecentFiles() {
         .flat()
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
-    staleTime: 30_000,
+    // One call per project (no global endpoint), so keep the result for a
+    // while. Uploads/deletes mark it stale (see invalidateProjectFileLists),
+    // so the user's own new files still appear on the next view.
+    staleTime: RECENT_FILES_STALE_MS,
+    gcTime: RECENT_FILES_GC_MS,
     enabled: !isAuthDisabled() && !projectsLoading && projects.length > 0,
   });
 

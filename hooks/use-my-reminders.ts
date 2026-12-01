@@ -7,13 +7,16 @@ import { isAuthDisabled } from "@/lib/auth/dev-bypass";
 import { queryKeys } from "@/lib/query/keys";
 import type { MyReminder, MyRemindersResponse } from "@/types/clients";
 
+/** Shared with the notifications provider via `queryKeys.clients.myReminders()`. */
+export async function fetchMyReminders(): Promise<MyReminder[]> {
+  const res = await authApiClient<MyRemindersResponse>("/clients/my-reminders");
+  return (res.data ?? []) as MyReminder[];
+}
+
 export function useMyReminders() {
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: queryKeys.clients.myReminders(),
-    queryFn: async () => {
-      const res = await authApiClient<MyRemindersResponse>("/clients/my-reminders");
-      return res.data ?? [];
-    },
+    queryFn: fetchMyReminders,
     staleTime: 30_000,
     enabled: !isAuthDisabled(),
   });

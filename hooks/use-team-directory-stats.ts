@@ -1,17 +1,18 @@
 "use client";
 
 import { useMemo } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { authApiClient } from "@/lib/api/authenticated-client";
 import { isAuthDisabled } from "@/lib/auth/dev-bypass";
-import { isTaskCompleted } from "@/lib/projects/map-stages";
+import { getOpenTasksWithAssignees } from "@/lib/dashboard/shared-queries";
 import { mapProjectMembersList } from "@/lib/projects/map-project-members";
 import { toProjectsQueryString } from "@/lib/projects/query-string";
 import { queryKeys } from "@/lib/query/keys";
-import { toTasksQueryString } from "@/lib/tasks/query-string";
 import type { ProjectMember, ProjectsListResponse } from "@/types/projects";
-import type { Task, TaskAssigneeRecord, TasksListResponse } from "@/types/tasks";
+
+/** Per-project member lists change rarely; other admins' edits show within this window. */
+const TEAM_MEMBERS_STALE_MS = 5 * 60_000;
 
 function emptyCounts(): Map<string, number> {
   return new Map();
@@ -27,6 +28,7 @@ function increment(map: Map<string, number>, userId: string) {
  * Reuses project-members cache so Assignment tab saves refresh the directory.
  */
 export function useTeamDirectoryStats(enabled = true) {
+  const qc = useQueryClient();
   const authOff = isAuthDisabled();
   const active = enabled && !authOff;
 
@@ -54,8 +56,11 @@ export function useTeamDirectoryStats(enabled = true) {
         );
         return mapProjectMembersList(result);
       },
-      staleTime: 30_000,
-      refetchOnMount: "always" as const,
+      // One call per project, so reuse cached member lists for a while instead
+      // of re-requesting all of them on every visit. Member edits (project
+      // team modal, assignments panel) write the fresh list straight into this
+      // cache, so the user's own changes still show immediately.
+      staleTime: TEAM_MEMBERS_STALE_MS,
       enabled: active && Boolean(projectId),
     })),
   });
@@ -75,28 +80,10 @@ export function useTeamDirectoryStats(enabled = true) {
   const openTasksQuery = useQuery({
     queryKey: queryKeys.team.directoryStats(),
     queryFn: async () => {
-      const tasksRes = await authApiClient<TasksListResponse>(
-        `/tasks${toTasksQueryString({
-          taskable_type: "TASK",
-          limit: 200,
-          depth: 0,
-        })}`,
-      );
-      const tasks: Task[] = (tasksRes.data ?? []).filter((t) => !isTaskCompleted(t.status));
+      // Same request as the dashboard's Today's Tasks — read from the shared
+      // cache entry (re-fetched when older than 30 s or after task edits).
+      const { tasks, assigneeMap } = await getOpenTasksWithAssignees(qc);
       if (tasks.length === 0) return emptyCounts();
-
-      let assigneeMap: Record<string, TaskAssigneeRecord[]> = {};
-      try {
-        assigneeMap = await authApiClient<Record<string, TaskAssigneeRecord[]>>(
-          "/tasks/batch-assignees",
-          {
-            method: "POST",
-            body: JSON.stringify({ task_ids: tasks.map((t) => t.id) }),
-          },
-        );
-      } catch {
-        return emptyCounts();
-      }
 
       const counts = emptyCounts();
       for (const task of tasks) {

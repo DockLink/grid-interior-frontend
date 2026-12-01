@@ -38,6 +38,7 @@ export function useProjectTaskables(
     depth?: number;
     refetchInterval?: number | false;
     refetchOnMount?: boolean | "always";
+    refetchOnWindowFocus?: boolean;
   } = {}
 ) {
   const qc = useQueryClient();
@@ -50,6 +51,11 @@ export function useProjectTaskables(
     staleTime: 20_000,
     refetchInterval: options.refetchInterval,
     refetchOnMount: options.refetchOnMount,
+    // Only override when set: an explicit `undefined` would replace the global
+    // `refetchOnWindowFocus: false` default and turn focus refetch on for all callers.
+    ...(options.refetchOnWindowFocus !== undefined
+      ? { refetchOnWindowFocus: options.refetchOnWindowFocus }
+      : {}),
   });
 
   const tasks = data ?? EMPTY_TASKS;

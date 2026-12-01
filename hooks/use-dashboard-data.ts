@@ -45,6 +45,9 @@ import { clientRoute } from "@/types/navigation";
 
 export type DashboardRole = "admin" | "superadmin" | "lead" | "member";
 
+/** User names only label file uploads and the super-admin user count. */
+const DASHBOARD_USERS_STALE_MS = 5 * 60_000;
+
 function todaysScopeForRole(role: DashboardRole): TodaysTasksScope {
   if (role === "lead") return "led";
   if (role === "member") return "mine";
@@ -55,29 +58,47 @@ export function useDashboardData(role: DashboardRole) {
   const authDisabled = isAuthDisabled();
   const { user } = useAuth();
 
-  const { projects, isLoading: projectsLoading } = useProjects({
-    status: "ACTIVE",
-    limit: 100,
-  });
-  const { users, isLoading: usersLoading } = useUsers({ limit: 100 });
-  const { requests: accessRequests, isLoading: accessLoading } = useAccessRequests({
-    status: "PENDING",
-    page: 1,
-    limit: 50,
-  });
-  const { requests: holdRequests, isLoading: holdsLoading } = useHoldRequests({
-    status: "PENDING",
-    limit: 100,
-  });
+  // Only load what this role's dashboard actually shows (see stats / attention
+  // / projectOverview below). Disabled queries report isLoading=false, so the
+  // isLoading gate below is unaffected.
+  const isOrgAdminRole = role === "admin" || role === "superadmin";
+
+  const { projects, isLoading: projectsLoading } = useProjects(
+    {
+      status: "ACTIVE",
+      limit: 100,
+    },
+    { enabled: isOrgAdminRole },
+  );
+  // Every role needs uploader names for file activity; the list rarely changes.
+  const { users, isLoading: usersLoading } = useUsers(
+    { limit: 100 },
+    { staleTime: DASHBOARD_USERS_STALE_MS },
+  );
+  const { requests: accessRequests, isLoading: accessLoading } = useAccessRequests(
+    {
+      status: "PENDING",
+      page: 1,
+      limit: 50,
+    },
+    { enabled: role !== "member" },
+  );
+  const { requests: holdRequests, isLoading: holdsLoading } = useHoldRequests(
+    {
+      status: "PENDING",
+      limit: 100,
+    },
+    { enabled: isOrgAdminRole },
+  );
   const { tasks: myTasks, projectNameMap, isLoading: myTasksLoading } = useMyTasks();
   const {
     ledProjects,
     ledProjectIds: allLedProjectIds,
     rawProjects: ledRawProjects,
     isLoading: ledLoading,
-  } = useLedProjects();
+  } = useLedProjects(undefined, { enabled: role === "lead" });
   const { memberProjects, rawProjects: memberRawProjects, isLoading: memberLoading } =
-    useMemberProjects();
+    useMemberProjects(undefined, { enabled: role === "member" });
   const todaysScope = todaysScopeForRole(role);
   const {
     items: todaysTasks,

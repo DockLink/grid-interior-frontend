@@ -22,6 +22,8 @@ import {
   isAuthExpiryError,
   refreshAccessToken,
 } from "@/lib/auth/token-refresh";
+import { invalidateProjectFileLists } from "@/lib/files/file-cache";
+import { queryClient } from "@/lib/query/client";
 import { useAuthStore } from "@/stores/auth-store";
 import { ApiError } from "@/types/api";
 
@@ -287,6 +289,9 @@ export async function uploadFileMultipart(opts: {
     );
 
     onProgress?.(100);
+    // Every project upload path goes through here — refresh the cached file
+    // lists (gallery, recent files) so the new file shows on the next view.
+    invalidateProjectFileLists(queryClient, projectId);
     return completed;
   } catch (err) {
     // Best-effort cleanup so we don't leave dangling multipart uploads in S3.

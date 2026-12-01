@@ -52,7 +52,10 @@ async function fetchHoldRequests(
   return items;
 }
 
-export function useHoldRequests(options: HoldRequestsQueryParams = {}) {
+export function useHoldRequests(
+  options: HoldRequestsQueryParams = {},
+  queryOptions: { enabled?: boolean } = {},
+) {
   const qc = useQueryClient();
   const { primaryRole } = useAuth();
   const [isProcessing, setIsProcessing] = useState<string | null>(null);
@@ -71,7 +74,7 @@ export function useHoldRequests(options: HoldRequestsQueryParams = {}) {
     queryKey: queryKeys.holdRequests.list(queryParams),
     queryFn: () => fetchHoldRequests(queryParams),
     staleTime: 30_000,
-    enabled: !isAuthDisabled(),
+    enabled: queryOptions.enabled !== false && !isAuthDisabled(),
   });
 
   const processMutation = useMutation({

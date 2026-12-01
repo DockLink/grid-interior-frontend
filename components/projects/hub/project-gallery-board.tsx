@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -264,7 +264,9 @@ export function ProjectGalleryBoard({
       return Array.from(map.values());
     },
     enabled: Boolean(projectId) && folderPaths.length > 0,
-    staleTime: 5_000,
+    // Uploads/deletes here refetch explicitly, and useProjectFiles marks this
+    // list stale after any upload elsewhere, so a longer cache is safe.
+    staleTime: 30_000,
   });
 
   const imageFiles = useMemo(() => {
@@ -278,9 +280,54 @@ export function ProjectGalleryBoard({
 
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
 
+  // Load-as-you-scroll: only request presigned URLs for tiles on (or near)
+  // the screen. Without IntersectionObserver every tile counts as visible.
+  const lazyTilesSupported = typeof IntersectionObserver !== "undefined";
+  const [visibleTileIds, setVisibleTileIds] = useState<Set<string>>(() => new Set());
+  const tileObserverRef = useRef<IntersectionObserver | null>(null);
+  const getTileObserver = useCallback(() => {
+    if (!lazyTilesSupported) return null;
+    if (!tileObserverRef.current) {
+      tileObserverRef.current = new IntersectionObserver(
+        (entries) => {
+          const appeared: string[] = [];
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const id = (entry.target as HTMLElement).dataset.photoId;
+            if (id) appeared.push(id);
+            tileObserverRef.current?.unobserve(entry.target);
+          }
+          if (appeared.length === 0) return;
+          setVisibleTileIds((prev) => {
+            if (appeared.every((id) => prev.has(id))) return prev;
+            const next = new Set(prev);
+            for (const id of appeared) next.add(id);
+            return next;
+          });
+        },
+        { rootMargin: "800px 0px" },
+      );
+    }
+    return tileObserverRef.current;
+  }, [lazyTilesSupported]);
+  const observeTile = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (el) getTileObserver()?.observe(el);
+    },
+    [getTileObserver],
+  );
+  useEffect(() => {
+    return () => {
+      tileObserverRef.current?.disconnect();
+      tileObserverRef.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    const missing = imageFiles.filter((f) => !photoUrls[f.id]);
+    const missing = imageFiles.filter(
+      (f) => !photoUrls[f.id] && (!lazyTilesSupported || visibleTileIds.has(f.id)),
+    );
     if (missing.length === 0) return;
 
     void (async () => {
@@ -312,7 +359,7 @@ export function ProjectGalleryBoard({
     return () => {
       cancelled = true;
     };
-  }, [imageFiles, getDownloadUrl, photoUrls]);
+  }, [imageFiles, getDownloadUrl, photoUrls, lazyTilesSupported, visibleTileIds]);
 
   const livePhotos: GalleryPhoto[] = useMemo(() => {
     return imageFiles.map((f) => {
@@ -500,6 +547,8 @@ export function ProjectGalleryBoard({
                     {col.map((photo) => (
                       <div
                         key={photo.id}
+                        data-photo-id={photo.id}
+                        ref={observeTile}
                         onClick={() => {
                           if (photo.url) setLightbox(photo);
                         }}

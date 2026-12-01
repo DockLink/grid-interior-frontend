@@ -21,15 +21,19 @@ async function fetchProjects(params: ProjectsQueryParams): Promise<ProjectsListR
   return authApiClient<ProjectsListResponse>(`/projects${query}`);
 }
 
-export function useProjects(params: ProjectsQueryParams = { page: 1, limit: 100 }) {
+export function useProjects(
+  params: ProjectsQueryParams = { page: 1, limit: 100 },
+  options: { enabled?: boolean } = {},
+) {
   const qc = useQueryClient();
+  const enabled = options.enabled !== false && !isAuthDisabled();
   const qKey = queryKeys.projects.list(params);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: qKey,
     queryFn: () => fetchProjects(params),
     staleTime: 30_000,
-    enabled: !isAuthDisabled(),
+    enabled,
   });
 
   const rawProjects: Project[] = data?.data ?? [];
