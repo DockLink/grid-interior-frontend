@@ -26,7 +26,19 @@ import {
 import type { AppAppearanceSettings } from "@/types/app-settings";
 import type { User, UserPreferences } from "@/types/users";
 
-const APPEARANCE_POLL_MS = 30_000;
+/** Background check for org-wide theme/branding changes (rare). */
+const APPEARANCE_POLL_MS = 10 * 60_000;
+/** On returning to the tab, refetch only if the last fetch is older than this. */
+const APPEARANCE_STALE_ON_VISIBLE_MS = 5 * 60_000;
+/** Timer drift allowance so a due refresh is not skipped for a whole tick. */
+const POLL_TOLERANCE_MS = 2_000;
+/** Same-browser tabs share saved appearance instantly through this channel. */
+const APPEARANCE_CHANNEL = "grid:app-appearance";
+/** Identifies this tab so it ignores its own broadcast. */
+const TAB_ID =
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 type UserPreferencesContextValue = {
   preferences: UserPreferences;
@@ -43,6 +55,19 @@ type UserPreferencesContextValue = {
 
 const UserPreferencesContext = createContext<UserPreferencesContextValue | null>(null);
 
+function isTabHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
+function openAppearanceChannel(): BroadcastChannel | null {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return null;
+  try {
+    return new BroadcastChannel(APPEARANCE_CHANNEL);
+  } catch {
+    return null;
+  }
+}
+
 export function UserPreferencesProvider({ children }: { children: ReactNode }) {
   const { user, isAuthenticated } = useAuth();
   const [appAppearance, setAppAppearance] = useState<AppAppearanceSettings>(DEFAULT_APP_APPEARANCE);
@@ -50,6 +75,23 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
   const [isSaving, setIsSaving] = useState(false);
   const [isSavingAppearance, setIsSavingAppearance] = useState(false);
   const pollingPausedRef = useRef(false);
+
+  const userId = user?.id ?? null;
+  const storedPreferences = user?.preferences;
+  // Latest stored personal preferences. Read through a ref so a token refresh
+  // (which hands back a new — but identical — user object) never re-creates
+  // callbacks or re-runs the appearance fetch.
+  const storedPrefsRef = useRef(storedPreferences);
+  useEffect(() => {
+    storedPrefsRef.current = storedPreferences;
+  });
+
+  // Last saved/fetched org appearance, so preference changes can be re-applied
+  // without a network call.
+  const appearanceRef = useRef<AppAppearanceSettings>(DEFAULT_APP_APPEARANCE);
+  const appearanceLoadedRef = useRef(false);
+  const lastFetchedAtRef = useRef(0);
+  const inFlightRef = useRef<Promise<AppAppearanceSettings> | null>(null);
 
   const pausePolling = useCallback(() => {
     pollingPausedRef.current = true;
@@ -61,6 +103,7 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
   const applyEffective = useCallback(
     (appearance: AppAppearanceSettings, stored?: Partial<UserPreferences> | null) => {
       const effective = mergeEffectivePreferences(appearance, stored);
+      appearanceRef.current = appearance;
       setAppAppearance(appearance);
       setPreferencesState(effective);
       applyUserPreferences(effective);
@@ -69,29 +112,47 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  /** Fetches and applies the org appearance. Concurrent callers share one request. */
   const refreshAppAppearance = useCallback(async () => {
     if (isAuthDisabled()) {
       const merged = mergeAppAppearance(DEFAULT_APP_APPEARANCE);
-      applyEffective(merged, user?.preferences);
+      applyEffective(merged, storedPrefsRef.current);
       return merged;
     }
 
-    const data = await authApiClient<AppAppearanceSettings>("/app-settings/appearance");
-    const merged = mergeAppAppearance(data);
-    applyEffective(merged, user?.preferences);
-    return merged;
-  }, [applyEffective, user?.preferences]);
+    if (inFlightRef.current) return inFlightRef.current;
 
+    const run = (async () => {
+      const data = await authApiClient<AppAppearanceSettings>("/app-settings/appearance");
+      const merged = mergeAppAppearance(data);
+      lastFetchedAtRef.current = Date.now();
+      appearanceLoadedRef.current = true;
+      applyEffective(merged, storedPrefsRef.current);
+      return merged;
+    })();
+    inFlightRef.current = run;
+    try {
+      return await run;
+    } finally {
+      if (inFlightRef.current === run) inFlightRef.current = null;
+    }
+  }, [applyEffective]);
+
+  // Initial load — once per signed-in user (not on every token refresh).
   useEffect(() => {
     if (!isAuthenticated) {
       clearAppliedUserPreferences();
       setAppAppearance(DEFAULT_APP_APPEARANCE);
       setPreferencesState(DEFAULT_USER_PREFERENCES);
+      appearanceRef.current = DEFAULT_APP_APPEARANCE;
+      appearanceLoadedRef.current = false;
+      lastFetchedAtRef.current = 0;
       return;
     }
 
     if (isAuthDisabled()) {
-      applyEffective(DEFAULT_APP_APPEARANCE, user?.preferences);
+      applyEffective(DEFAULT_APP_APPEARANCE, storedPrefsRef.current);
+      appearanceLoadedRef.current = true;
       return;
     }
 
@@ -101,10 +162,13 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
       try {
         const data = await authApiClient<AppAppearanceSettings>("/app-settings/appearance");
         if (cancelled) return;
-        applyEffective(mergeAppAppearance(data), user?.preferences);
+        lastFetchedAtRef.current = Date.now();
+        appearanceLoadedRef.current = true;
+        applyEffective(mergeAppAppearance(data), storedPrefsRef.current);
       } catch {
         if (!cancelled) {
-          applyEffective(DEFAULT_APP_APPEARANCE, user?.preferences);
+          appearanceLoadedRef.current = true;
+          applyEffective(DEFAULT_APP_APPEARANCE, storedPrefsRef.current);
         }
       }
     })();
@@ -112,29 +176,62 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, user?.preferences, applyEffective]);
+  }, [isAuthenticated, userId, applyEffective]);
 
+  // Personal preferences really changed (e.g. Settings save → refreshUser):
+  // re-apply them over the cached appearance. No network call, and a token
+  // refresh returning identical preferences is a no-op.
+  const storedPrefsKey = JSON.stringify(storedPreferences ?? null);
+  const prevStoredPrefsKeyRef = useRef(storedPrefsKey);
+  useEffect(() => {
+    if (prevStoredPrefsKeyRef.current === storedPrefsKey) return;
+    prevStoredPrefsKeyRef.current = storedPrefsKey;
+    // Before the first load finishes, that load applies the latest prefs itself.
+    if (!isAuthenticated || !appearanceLoadedRef.current) return;
+    applyEffective(appearanceRef.current, storedPrefsRef.current);
+  }, [storedPrefsKey, isAuthenticated, applyEffective]);
+
+  // Background refresh: slow timer while visible, catch-up when the tab comes
+  // back after a while, instant sync from other tabs after a save. All paths
+  // respect pausePolling (the appearance editor's live draft preview).
   useEffect(() => {
     if (!isAuthenticated || isAuthDisabled()) return;
 
-    const onFocus = () => {
-      if (!pollingPausedRef.current) {
-        void refreshAppAppearance().catch(() => undefined);
-      }
+    const refreshIfStale = (minAgeMs: number) => {
+      if (pollingPausedRef.current || isTabHidden() || inFlightRef.current) return;
+      if (Date.now() - lastFetchedAtRef.current < minAgeMs) return;
+      void refreshAppAppearance().catch(() => undefined);
     };
 
     const intervalId = window.setInterval(() => {
-      if (!pollingPausedRef.current) {
-        void refreshAppAppearance().catch(() => undefined);
-      }
+      refreshIfStale(APPEARANCE_POLL_MS - POLL_TOLERANCE_MS);
     }, APPEARANCE_POLL_MS);
 
-    window.addEventListener("focus", onFocus);
-    return () => {
-      window.removeEventListener("focus", onFocus);
-      window.clearInterval(intervalId);
+    const onVisibilityChange = () => {
+      if (!isTabHidden()) refreshIfStale(APPEARANCE_STALE_ON_VISIBLE_MS);
     };
-  }, [isAuthenticated, refreshAppAppearance]);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    const channel = openAppearanceChannel();
+    if (channel) {
+      channel.onmessage = (event: MessageEvent) => {
+        if (pollingPausedRef.current) return;
+        const data = event.data as
+          | { appearance?: AppAppearanceSettings; sourceTabId?: string }
+          | null;
+        if (!data?.appearance || data.sourceTabId === TAB_ID) return;
+        lastFetchedAtRef.current = Date.now();
+        appearanceLoadedRef.current = true;
+        applyEffective(mergeAppAppearance(data.appearance), storedPrefsRef.current);
+      };
+    }
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      channel?.close();
+    };
+  }, [isAuthenticated, refreshAppAppearance, applyEffective]);
 
   const setPreferences = useCallback(
     (next: UserPreferences) => {
@@ -171,13 +268,26 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify(patch),
         });
         const merged = mergeAppAppearance(updated);
-        applyEffective(merged, user?.preferences);
+        lastFetchedAtRef.current = Date.now();
+        appearanceLoadedRef.current = true;
+        applyEffective(merged, storedPrefsRef.current);
+        // Let this browser's other open tabs pick it up immediately.
+        const channel = openAppearanceChannel();
+        if (channel) {
+          try {
+            channel.postMessage({ appearance: merged, sourceTabId: TAB_ID });
+          } catch {
+            /* non-critical */
+          } finally {
+            channel.close();
+          }
+        }
         return merged;
       } finally {
         setIsSavingAppearance(false);
       }
     },
-    [applyEffective, user?.preferences],
+    [applyEffective],
   );
 
   const value = useMemo(

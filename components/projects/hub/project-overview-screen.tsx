@@ -229,6 +229,13 @@ function PhaseWorkspaceCard({
   );
 }
 
+/**
+ * Picks up other users' task/stage changes. Paused while the tab is hidden
+ * (React Query default); focus + mount refetch keep it fresh on return, and
+ * the user's own edits invalidate these queries immediately.
+ */
+const OVERVIEW_POLL_MS = 60_000;
+
 export function ProjectOverviewScreen({ projectId }: { projectId: string }) {
   const router = useRouter();
   const { project, isLoading, error } = useProjectContext();
@@ -238,14 +245,20 @@ export function ProjectOverviewScreen({ projectId }: { projectId: string }) {
     "TASK",
     {
       ...PROJECT_BOARD_TASK_OPTIONS,
-      refetchInterval: 15_000,
+      refetchInterval: OVERVIEW_POLL_MS,
       refetchOnMount: "always",
+      refetchOnWindowFocus: true,
     },
   );
   const { tasks: stageTasks, isLoading: stagesLoading } = useProjectTaskables(
     projectId,
     "STAGE",
-    { limit: 50, refetchInterval: 15_000, refetchOnMount: "always" },
+    {
+      limit: 50,
+      refetchInterval: OVERVIEW_POLL_MS,
+      refetchOnMount: "always",
+      refetchOnWindowFocus: true,
+    },
   );
   const { files: recentFiles, isLoading: recentFilesLoading } = useProjectRecentFiles(
     projectId,

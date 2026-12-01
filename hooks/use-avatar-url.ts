@@ -1,34 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
-import { authApiClient } from "@/lib/api/authenticated-client";
 import { isAuthDisabled } from "@/lib/auth/dev-bypass";
-import type { DownloadUrlResponse } from "@/types/files";
+import { downloadUrlQueryOptions } from "@/lib/files/file-cache";
 
+/**
+ * Presigned avatar URL. Shared cache per file id (valid until shortly before
+ * expiry), so a list of 50 avatars for the same few users — or remounting a
+ * list — does not re-request a URL for every avatar instance.
+ */
 export function useAvatarUrl(fileId: string | null | undefined): string | null {
-  const [url, setUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!fileId || isAuthDisabled()) {
-      setUrl(null);
-      return;
-    }
-
-    let cancelled = false;
-
-    authApiClient<{ data: DownloadUrlResponse }>(`/files/${fileId}/download-url`)
-      .then((res) => {
-        if (!cancelled) setUrl(res.data.downloadUrl);
-      })
-      .catch(() => {
-        if (!cancelled) setUrl(null);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [fileId]);
-
-  return url;
+  const enabled = Boolean(fileId) && !isAuthDisabled();
+  const { data } = useQuery({
+    ...downloadUrlQueryOptions(fileId ?? ""),
+    enabled,
+    retry: false,
+  });
+  return enabled ? (data?.downloadUrl ?? null) : null;
 }

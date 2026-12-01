@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { authApiClient } from "@/lib/api/authenticated-client";
 import { isAuthDisabled } from "@/lib/auth/dev-bypass";
 import { mapProjectLinksApiToView } from "@/lib/projects/map-project-links";
+import { rawProjectLinksKey } from "@/lib/projects/project-links-cache";
 import { queryKeys } from "@/lib/query/keys";
 import type { ProjectLinks, ProjectLinksApi, UpdateProjectLinksPayload } from "@/types/project-links";
 
@@ -37,6 +38,8 @@ export function useProjectLinks(
     onSuccess: (result) => {
       const mapped = mapProjectLinksApiToView(result);
       qc.setQueryData<ProjectLinks>(qKey, mapped);
+      // Keep the raw per-project cache (used by supplier pages) in sync.
+      if (projectId) qc.setQueryData<ProjectLinksApi>(rawProjectLinksKey(projectId), result);
     },
   });
 

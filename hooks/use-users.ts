@@ -20,7 +20,10 @@ async function fetchUsersPage(params: UsersQueryParams): Promise<UsersListRespon
   return authApiClient<UsersListResponse>(`/users${query}`);
 }
 
-export function useUsers(params: UsersQueryParams = { page: 1, limit: 20 }) {
+export function useUsers(
+  params: UsersQueryParams = { page: 1, limit: 20 },
+  options: { enabled?: boolean; staleTime?: number } = {},
+) {
   const qc = useQueryClient();
   const [isMutating, setIsMutating] = useState(false);
 
@@ -34,8 +37,8 @@ export function useUsers(params: UsersQueryParams = { page: 1, limit: 20 }) {
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: qKey,
     queryFn: () => fetchUsersPage(normalizedParams),
-    staleTime: 20_000,
-    enabled: !isAuthDisabled(),
+    staleTime: options.staleTime ?? 20_000,
+    enabled: options.enabled !== false && !isAuthDisabled(),
   });
 
   const users = data?.data ?? [];

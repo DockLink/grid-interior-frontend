@@ -10,7 +10,10 @@ import type { TaskableType, TasksQueryParams } from "@/types/tasks";
 export const queryKeys = {
   projects: {
     all: ["projects"] as const,
-    list: (params: ProjectsQueryParams) => ["projects", "list", params] as const,
+    // `page` defaults to 1 so `{ limit: 100 }` and `{ page: 1, limit: 100 }`
+    // share one cache entry (the API treats a missing page as page 1).
+    list: (params: ProjectsQueryParams) =>
+      ["projects", "list", { ...params, page: params.page ?? 1 }] as const,
     detail: (id: string) => ["projects", "detail", id] as const,
     members: (id: string) => ["projects", "members", id] as const,
     taskables: (

@@ -6,11 +6,15 @@ import { toast } from "sonner";
 
 import { authApiClient } from "@/lib/api/authenticated-client";
 import { isAuthDisabled } from "@/lib/auth/dev-bypass";
+import {
+  forgetDownloadUrl,
+  getCachedDownloadUrl,
+  invalidateProjectFileLists,
+} from "@/lib/files/file-cache";
 import { uploadFileMultipart } from "@/lib/files/multipart-upload";
 import { queryKeys } from "@/lib/query/keys";
 import type {
   CreateShareLinkPayload,
-  DownloadUrlResponse,
   ProjectFile,
   ProjectFolderRecord,
   ProjectFolderTree,
@@ -130,20 +134,23 @@ export function useProjectFiles(projectId: string) {
         onProgress,
       });
 
+      // A replaced file keeps its id but points at new content.
+      if (replaceFileId) forgetDownloadUrl(qc, replaceFileId);
+      invalidateProjectFileLists(qc, projectId);
+
       if (currentFolderPath === folderPath) {
         await invalidateFolder(folderPath);
       }
       return body;
     },
-    [projectId, currentFolderPath, invalidateFolder],
+    [projectId, currentFolderPath, invalidateFolder, qc],
   );
 
-  const getDownloadUrl = useCallback(async (fileId: string): Promise<string> => {
-    const res = await authApiClient<{ data: DownloadUrlResponse }>(
-      `/files/${fileId}/download-url`,
-    );
-    return res.data.downloadUrl;
-  }, []);
+  // Cached per file until shortly before the presigned URL expires.
+  const getDownloadUrl = useCallback(
+    (fileId: string): Promise<string> => getCachedDownloadUrl(qc, fileId),
+    [qc],
+  );
 
   const getVersionHistory = useCallback(async (fileId: string): Promise<ProjectFile[]> => {
     const res = await authApiClient<{ data: ProjectFile[] }>(
@@ -155,6 +162,8 @@ export function useProjectFiles(projectId: string) {
   const deleteFile = useCallback(
     async (fileId: string) => {
       await authApiClient(`/files/${fileId}`, { method: "DELETE" });
+      forgetDownloadUrl(qc, fileId);
+      invalidateProjectFileLists(qc, projectId);
       if (currentFolderPath) {
         qc.setQueryData<ProjectFile[]>(
           queryKeys.files.folder(projectId, currentFolderPath),
