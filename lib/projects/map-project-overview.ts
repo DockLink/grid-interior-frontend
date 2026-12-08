@@ -2,7 +2,11 @@ import { distanceKmFromCoords } from "@/lib/maps/distance";
 import { PHASES, type ProjectHealthStatus, type ProjectPhase } from "@/lib/projects/design-tokens";
 import { resolveProjectEndDate } from "@/lib/projects/duration";
 import { buildProjectOverviewActivity } from "@/lib/projects/map-project-activity";
-import { phaseIndex, resolveCurrentPhase } from "@/lib/projects/map-project-hub";
+import {
+  areAllPhasesCompleted,
+  phaseIndex,
+  resolveCurrentPhase,
+} from "@/lib/projects/map-project-hub";
 import { isTaskCompleted, isTaskOverdue } from "@/lib/projects/map-stages";
 import { resolveProjectProgress } from "@/lib/projects/project-progress";
 import { resolveTaskEndDate } from "@/lib/tasks/task-dates";
@@ -64,8 +68,12 @@ function toTaskDateLike(task: OverviewTask) {
 function resolveOverviewHealth(
   projectStatus: ProjectStatus,
   tasks: OverviewTask[],
+  stages?: { title?: string | null; status?: string | null }[],
+  endedAfterBoq?: boolean,
 ): ProjectHealthStatus {
-  if (projectStatus !== "ACTIVE") return "Completed";
+  if (projectStatus !== "ACTIVE" || endedAfterBoq || areAllPhasesCompleted(stages)) {
+    return "Completed";
+  }
   if (tasks.some((t) => {
     const dated = toTaskDateLike(t);
     return dated ? isTaskOverdue(dated) : false;
@@ -117,6 +125,7 @@ export function mapProjectToOverviewView(
     recentFiles?: ProjectFile[];
     stages?: { title?: string | null; status?: string | null }[];
     activity?: HubActivityItem[];
+    endedAfterBoq?: boolean;
   } = {},
 ): ProjectOverviewView {
   const phase = resolveCurrentPhase(project.current_stage, options.stages);
@@ -139,13 +148,19 @@ export function mapProjectToOverviewView(
     clientId: project.client?.id ?? null,
     phase,
     phaseIndex: phaseIndex(phase),
-    status: resolveOverviewHealth(project.status, tasks),
+    status: resolveOverviewHealth(
+      project.status,
+      tasks,
+      options.stages,
+      options.endedAfterBoq,
+    ),
     progress: resolveProjectProgress({
       apiCompletion: project.completion,
       currentStage: project.current_stage,
       projectStatus: project.status,
       stages: options.stages,
       tasks,
+      endedAfterBoq: options.endedAfterBoq,
       blendTasks: true,
     }),
     nextDeadline: nextDeadline.date,

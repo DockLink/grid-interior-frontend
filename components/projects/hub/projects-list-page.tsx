@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueries } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
@@ -12,7 +13,10 @@ import { PhaseBadge } from "@/components/projects/hub/phase-badge";
 import { HubProgressBar } from "@/components/projects/hub/progress-bar";
 import { StatusBadge } from "@/components/projects/hub/status-badge";
 import { useInfiniteProjects } from "@/hooks/use-infinite-projects";
+import { fetchTaskables } from "@/hooks/use-project-taskables";
+import { authApiClient } from "@/lib/api/authenticated-client";
 import { isAuthDisabled } from "@/lib/auth/dev-bypass";
+import { mapEndedAfterBoq } from "@/lib/execution/map-execution";
 import { PHASES } from "@/lib/projects/design-tokens";
 import {
   filterActiveByPhase,
@@ -21,6 +25,8 @@ import {
   mapProjectCardToActiveView,
   mapProjectCardToHistoricalView,
 } from "@/lib/projects/map-project-hub";
+import { queryKeys } from "@/lib/query/keys";
+import type { EndedAfterBoqResponse } from "@/types/execution";
 import type { ActiveProjectView, HistoricalProjectView } from "@/types/project-hub";
 import {
   Table,
@@ -285,6 +291,8 @@ export function ProjectsListPage() {
     { enabled: tab === "historical" },
   );
 
+  const hasClientFilter = phaseFilter !== "All" || statusFilter !== "All";
+
   useEffect(() => {
     setTab(searchParams.get("tab") === "historical" ? "historical" : "active");
   }, [searchParams]);
@@ -292,21 +300,76 @@ export function ProjectsListPage() {
   useEffect(() => {
     if (tab !== "active") return;
     const needed = page * PER_PAGE;
-    if (activeQuery.projects.length < needed && activeQuery.hasNextPage && !activeQuery.isFetchingNextPage) {
+    if (
+      (hasClientFilter || activeQuery.projects.length < needed) &&
+      activeQuery.hasNextPage &&
+      !activeQuery.isFetchingNextPage
+    ) {
       void activeQuery.fetchNextPage();
     }
   }, [
     tab,
     page,
+    hasClientFilter,
     activeQuery.projects.length,
     activeQuery.hasNextPage,
     activeQuery.isFetchingNextPage,
     activeQuery.fetchNextPage,
   ]);
 
+  const activeProjectIds = useMemo(
+    () => (tab === "active" && !authDisabled ? activeQuery.projects.map((p) => p.id) : []),
+    [tab, authDisabled, activeQuery.projects],
+  );
+
+  const endedAfterBoqQueries = useQueries({
+    queries: activeProjectIds.map((id) => ({
+      queryKey: queryKeys.execution.endedAfterBoq(id),
+      queryFn: async () => {
+        const raw = await authApiClient<EndedAfterBoqResponse>(
+          `/projects/${id}/execution/ended-after-boq`,
+        );
+        return mapEndedAfterBoq(raw);
+      },
+      staleTime: 15_000,
+    })),
+  });
+
+  const stageQueries = useQueries({
+    queries: activeProjectIds.map((id) => ({
+      queryKey: queryKeys.projects.taskables(id, "STAGE", { limit: 100 }),
+      queryFn: () => fetchTaskables(id, "STAGE", { limit: 100 }),
+      staleTime: 20_000,
+    })),
+  });
+
+  const endedByProjectId = useMemo(() => {
+    const map = new Map<string, boolean>();
+    activeProjectIds.forEach((id, idx) => {
+      const val = endedAfterBoqQueries[idx]?.data;
+      if (val !== undefined) map.set(id, val);
+    });
+    return map;
+  }, [activeProjectIds, endedAfterBoqQueries]);
+
+  const stagesByProjectId = useMemo(() => {
+    const map = new Map<string, { title?: string | null; status?: string | null }[]>();
+    activeProjectIds.forEach((id, idx) => {
+      const val = stageQueries[idx]?.data;
+      if (val) map.set(id, val);
+    });
+    return map;
+  }, [activeProjectIds, stageQueries]);
+
   const apiActiveProjects = useMemo(
-    () => activeQuery.projects.map(mapProjectCardToActiveView),
-    [activeQuery.projects],
+    () =>
+      activeQuery.projects.map((card) =>
+        mapProjectCardToActiveView(card, {
+          endedAfterBoq: endedByProjectId.get(card.id),
+          stages: stagesByProjectId.get(card.id),
+        }),
+      ),
+    [activeQuery.projects, endedByProjectId, stagesByProjectId],
   );
 
   const apiHistoricalProjects = useMemo(
@@ -325,7 +388,13 @@ export function ProjectsListPage() {
     return filterHistoricalByYear(apiHistoricalProjects, yearFilter);
   }, [yearFilter, apiHistoricalProjects]);
 
-  const totalPages = Math.max(1, Math.ceil((activeQuery.total || filteredActive.length) / PER_PAGE));
+  const totalPages = Math.max(
+    1,
+    Math.ceil(
+      (hasClientFilter ? filteredActive.length : activeQuery.total || filteredActive.length) /
+        PER_PAGE,
+    ),
+  );
 
   const pageSlice = filteredActive.slice((page - 1) * PER_PAGE, page * PER_PAGE);
   const activeCount = activeQuery.total;

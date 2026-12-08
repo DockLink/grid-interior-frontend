@@ -16,6 +16,7 @@ export function mapProjectToActiveView(
     members?: ProjectMember[];
     tasks?: OverviewTaskInput[];
     stages?: { title?: string | null; status?: string | null }[];
+    endedAfterBoq?: boolean;
   } = {},
 ): ActiveProjectView {
   const overview = mapProjectToOverviewView(project, options);

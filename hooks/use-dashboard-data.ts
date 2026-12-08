@@ -15,6 +15,7 @@ import {
   type TodaysTaskItem,
 } from "@/components/dashboard/studio/demo-data";
 import { useAuth } from "@/hooks/use-auth";
+import { dashboardQueryPlan } from "@/lib/dashboard/role-queries";
 import { useAccessRequests } from "@/hooks/use-access-requests";
 import { useHoldRequests } from "@/hooks/use-project-hold-requests";
 import { useLedProjects } from "@/hooks/use-led-projects";
@@ -61,14 +62,14 @@ export function useDashboardData(role: DashboardRole) {
   // Only load what this role's dashboard actually shows (see stats / attention
   // / projectOverview below). Disabled queries report isLoading=false, so the
   // isLoading gate below is unaffected.
-  const isOrgAdminRole = role === "admin" || role === "superadmin";
+  const queryPlan = dashboardQueryPlan(role);
 
   const { projects, isLoading: projectsLoading } = useProjects(
     {
       status: "ACTIVE",
       limit: 100,
     },
-    { enabled: isOrgAdminRole },
+    { enabled: queryPlan.orgProjects },
   );
   // Every role needs uploader names for file activity; the list rarely changes.
   const { users, isLoading: usersLoading } = useUsers(
@@ -81,14 +82,14 @@ export function useDashboardData(role: DashboardRole) {
       page: 1,
       limit: 50,
     },
-    { enabled: role !== "member" },
+    { enabled: queryPlan.accessRequests },
   );
   const { requests: holdRequests, isLoading: holdsLoading } = useHoldRequests(
     {
       status: "PENDING",
       limit: 100,
     },
-    { enabled: isOrgAdminRole },
+    { enabled: queryPlan.holdRequests },
   );
   const { tasks: myTasks, projectNameMap, isLoading: myTasksLoading } = useMyTasks();
   const {
@@ -96,9 +97,9 @@ export function useDashboardData(role: DashboardRole) {
     ledProjectIds: allLedProjectIds,
     rawProjects: ledRawProjects,
     isLoading: ledLoading,
-  } = useLedProjects(undefined, { enabled: role === "lead" });
+  } = useLedProjects(undefined, { enabled: queryPlan.ledProjects });
   const { memberProjects, rawProjects: memberRawProjects, isLoading: memberLoading } =
-    useMemberProjects(undefined, { enabled: role === "member" });
+    useMemberProjects(undefined, { enabled: queryPlan.memberProjects });
   const todaysScope = todaysScopeForRole(role);
   const {
     items: todaysTasks,

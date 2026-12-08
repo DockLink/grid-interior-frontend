@@ -1,6 +1,8 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { authApiClient } from "@/lib/api/authenticated-client";
+import { downloadUrlFreshFor } from "@/lib/files/download-url-freshness";
+import { projectFileListPrefixes } from "@/lib/files/file-list-keys";
 import { queryKeys } from "@/lib/query/keys";
 import type { DownloadUrlResponse } from "@/types/files";
 
@@ -11,26 +13,14 @@ import type { DownloadUrlResponse } from "@/types/files";
  * cost no extra API calls while the URL is still valid.
  */
 
-/** Refetch this long before the presigned URL actually expires. */
-const EXPIRY_MARGIN_MS = 60_000;
-/** Never reuse a URL longer than this, whatever the server says. */
-const MAX_REUSE_MS = 30 * 60_000;
 /** Keep unused URLs in memory this long (they are re-validated by expiry). */
 const DOWNLOAD_URL_GC_MS = 30 * 60_000;
 
 export function downloadUrlQueryKey(fileId: string) {
-  return [...queryKeys.files.all, "downloadUrl", fileId] as const;
+  return queryKeys.files.downloadUrl(fileId);
 }
 
-/** How long a URL can be reused. 0 (always refetch) when the expiry is unknown. */
-export function downloadUrlFreshFor(data: DownloadUrlResponse | undefined): number {
-  if (!data || typeof data.expiresAt !== "string" || !data.expiresAt) return 0;
-  const expiresAtMs = Date.parse(data.expiresAt);
-  if (!Number.isFinite(expiresAtMs)) return 0;
-  // Hard cap guards against an unexpected expiry format (e.g. a duration
-  // parsed as a far-future date) ever keeping a dead URL around.
-  return Math.min(MAX_REUSE_MS, Math.max(0, expiresAtMs - Date.now() - EXPIRY_MARGIN_MS));
-}
+export { downloadUrlFreshFor };
 
 export async function fetchDownloadUrlRecord(fileId: string): Promise<DownloadUrlResponse> {
   const res = await authApiClient<{ data: DownloadUrlResponse }>(
@@ -67,7 +57,7 @@ export function forgetDownloadUrl(qc: QueryClient, fileId: string): void {
  * open refetch immediately). Lets those lists use longer cache times safely.
  */
 export function invalidateProjectFileLists(qc: QueryClient, projectId: string): void {
-  void qc.invalidateQueries({ queryKey: ["project-gallery-files", projectId] });
-  void qc.invalidateQueries({ queryKey: [...queryKeys.files.all, "recent", projectId] });
-  void qc.invalidateQueries({ queryKey: [...queryKeys.files.all, "recentGlobal"] });
+  for (const queryKey of projectFileListPrefixes(projectId)) {
+    void qc.invalidateQueries({ queryKey });
+  }
 }

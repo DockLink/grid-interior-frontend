@@ -71,7 +71,7 @@ export function getOpenTasksWithAssignees(
   options: { force?: boolean } = {},
 ): Promise<OpenTasksWithAssignees> {
   return qc.fetchQuery({
-    queryKey: [...queryKeys.tasks.all, "openWithAssignees", 200] as const,
+    queryKey: queryKeys.tasks.openWithAssignees(),
     queryFn: fetchOpenTasksWithAssignees,
     staleTime: options.force ? 0 : SHARED_STALE_MS,
   });

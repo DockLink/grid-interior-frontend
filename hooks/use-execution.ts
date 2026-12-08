@@ -217,23 +217,27 @@ export function useEndedAfterBoq(
 
   const mutation = useMutation({
     mutationFn: async (ended: boolean) => {
-      if (authOff) return ended;
+      if (authOff) return { ended };
       const payload: EndedAfterBoqPayload = { ended_after_boq: ended };
       const raw = await authApiClient<EndedAfterBoqResponse>(
         `${base(projectId)}/ended-after-boq`,
         { method: "PATCH", body: JSON.stringify(payload) },
       );
-      return mapEndedAfterBoq(raw);
+      const nextEnded = mapEndedAfterBoq(raw);
+      return { ended: nextEnded };
     },
-    onSuccess: (ended) => {
+    onSuccess: ({ ended }) => {
       qc.setQueryData(queryKeys.execution.endedAfterBoq(projectId), ended);
+      void qc.invalidateQueries({ queryKey: queryKeys.projects.detail(projectId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.projects.all });
     },
   });
 
   return {
     endedAfterBoq: data ?? false,
     isLoading: enabled && !authOff ? isLoading : false,
-    setEndedAfterBoq: (ended: boolean) => mutation.mutateAsync(ended),
+    setEndedAfterBoq: async (ended: boolean) =>
+      (await mutation.mutateAsync(ended)).ended,
     refetch: () => refetch().then(() => undefined),
     isMutating: mutation.isPending,
     isAuthOff: authOff,

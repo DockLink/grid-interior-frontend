@@ -14,6 +14,7 @@ import {
 import { useProjectFiles } from "@/hooks/use-project-files";
 import { FileUploadDialog } from "@/components/projects/files/file-upload-dialog";
 import { resolveGalleryFolder } from "@/lib/files/resolve-folder";
+import { filesNeedingUrls } from "@/lib/files/download-url-freshness";
 import { authApiClient } from "@/lib/api/authenticated-client";
 import { isImageProjectFile, formatFileDate } from "@/lib/files/map-project-file";
 import { useAuth } from "@/hooks/use-auth";
@@ -325,9 +326,7 @@ export function ProjectGalleryBoard({
 
   useEffect(() => {
     let cancelled = false;
-    const missing = imageFiles.filter(
-      (f) => !photoUrls[f.id] && (!lazyTilesSupported || visibleTileIds.has(f.id)),
-    );
+    const missing = filesNeedingUrls(imageFiles, photoUrls, lazyTilesSupported, visibleTileIds);
     if (missing.length === 0) return;
 
     void (async () => {

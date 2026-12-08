@@ -13,7 +13,7 @@ import type { CreateTaskRequest, Task, TaskableType, TasksListResponse, TasksQue
 
 const EMPTY_TASKS: Task[] = [];
 
-async function fetchTaskables(
+export async function fetchTaskables(
   projectId: string,
   taskableType?: TaskableType,
   options: { limit?: number; depth?: number } = {}

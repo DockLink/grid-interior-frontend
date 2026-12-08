@@ -42,6 +42,16 @@ export function setLastProjectId(id: string): void {
   }
 }
 
+export function clearLastProjectId(id?: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (id && getLastProjectId() !== id) return;
+    window.localStorage.removeItem(LAST_PROJECT_STORAGE_KEY);
+  } catch {
+    // ignore private mode
+  }
+}
+
 export function resolveLastProjectId(pathname: string): string | null {
   return parseProjectIdFromPathname(pathname) ?? getLastProjectId();
 }

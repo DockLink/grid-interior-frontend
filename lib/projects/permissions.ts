@@ -42,6 +42,11 @@ export function canEditProjectDetails(orgRole: SidebarRole): boolean {
   return orgRole === "superadmin" || orgRole === "admin";
 }
 
+/** Only Super Admins can permanently delete a project (enforced by DELETE /v2/projects/:project_id). */
+export function canDeleteProject(orgRole: SidebarRole): boolean {
+  return orgRole === "superadmin";
+}
+
 export function canAccessProjectDetail(
   role: SidebarRole,
   isAssigned: boolean,
