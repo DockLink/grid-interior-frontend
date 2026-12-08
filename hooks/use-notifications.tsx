@@ -36,6 +36,14 @@ import { reminderToNotification } from "@/lib/notifications/reminder-map";
 import { toSidebarRole } from "@/lib/navigation/sidebar-role";
 import { toProjectsQueryString } from "@/lib/projects/query-string";
 import { queryKeys } from "@/lib/query/keys";
+import {
+  dueGroups,
+  FAST_POLL_MS,
+  notificationsSignature,
+  orderNotifications,
+  SHARED_CACHE_STALE_MS,
+  shouldSkipForcedRefresh,
+} from "@/lib/notifications/poll-schedule";
 import { NAV_ROUTES, projectTabRoute } from "@/types/navigation";
 import type { HoldRequestsListResponse } from "@/types/hold-requests";
 import type {
@@ -46,16 +54,7 @@ import type { ProjectsListResponse } from "@/types/projects";
 import { PROJECT_LEAD_ROLE } from "@/types/projects";
 import type { ReviewAccessRequestPayload } from "@/types/access-requests";
 
-/** Hold / access / file / share-link items — these drive the review toasts. */
-const FAST_POLL_MS = 60_000;
-/** Deadline alerts + follow-up reminders — date-based, minutes of delay are fine. */
-const SLOW_POLL_MS = 5 * 60_000;
-/** Timer drift allowance so a group due "almost now" is not skipped for a whole tick. */
-const POLL_TOLERANCE_MS = 2_000;
-/** Matches useMyTasks / useMyReminders staleTime so the shared cache is reused. */
-const SHARED_CACHE_STALE_MS = 30_000;
-/** A forced refresh within this window of the previous one is redundant. */
-const FORCED_DEDUPE_MS = 2_000;
+
 
 interface NotificationsContextValue {
   notifications: AppNotification[];
@@ -417,9 +416,12 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
       const scope = scopeRef.current;
       if (isAuthDisabled() || !scope.isAuthenticated || !scope.userId) return;
 
-      const now = Date.now();
-      const runFast = force || now - lastFastAtRef.current >= FAST_POLL_MS - POLL_TOLERANCE_MS;
-      const runSlow = force || now - lastSlowAtRef.current >= SLOW_POLL_MS - POLL_TOLERANCE_MS;
+      const { runFast, runSlow } = dueGroups({
+        now: Date.now(),
+        lastFastAt: lastFastAtRef.current,
+        lastSlowAt: lastSlowAtRef.current,
+        force,
+      });
       if (!runFast && !runSlow) return;
 
       const isInitialLoad = !hasLoadedRef.current;
@@ -448,16 +450,11 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
           ...reminderItemsRef.current,
         ];
 
-        const reminders = mapped.filter((n) => n.type === "follow_up_reminder");
-        const rest = mapped.filter((n) => n.type !== "follow_up_reminder");
-        rest.sort(
-          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        );
-        const next = [...reminders, ...rest];
+        const next = orderNotifications(mapped);
 
         // Only publish when something actually changed, so a quiet poll does
         // not re-render every context consumer.
-        const signature = JSON.stringify(next);
+        const signature = notificationsSignature(next);
         if (signature !== lastSignatureRef.current) {
           lastSignatureRef.current = signature;
           setNotifications(next);
@@ -515,8 +512,12 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     async (force = false) => {
       if (
         force &&
-        lastForcedSeqRef.current === reviewSeqRef.current &&
-        Date.now() - lastForcedAtRef.current < FORCED_DEDUPE_MS
+        shouldSkipForcedRefresh({
+          now: Date.now(),
+          lastForcedAt: lastForcedAtRef.current,
+          lastForcedSeq: lastForcedSeqRef.current,
+          currentSeq: reviewSeqRef.current,
+        })
       ) {
         return;
       }

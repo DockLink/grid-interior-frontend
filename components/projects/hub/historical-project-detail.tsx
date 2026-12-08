@@ -4,12 +4,16 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import { DeleteProjectModal } from "@/components/projects/hub/delete-project-modal";
 import { MaterialIcon } from "@/components/projects/hub/material-icon";
+import { useAuth } from "@/hooks/use-auth";
 import { useProject } from "@/hooks/use-project";
 import { useProjectFiles } from "@/hooks/use-project-files";
 import { useProjectTaskables } from "@/hooks/use-project-taskables";
 import { authApiClient } from "@/lib/api/authenticated-client";
 import { isAuthDisabled } from "@/lib/auth/dev-bypass";
+import { getPrimaryRole } from "@/lib/auth/rbac";
+import { toSidebarRole } from "@/lib/navigation/sidebar-role";
 import { resolveGalleryFolder } from "@/lib/files/resolve-folder";
 import { calendarDateFromApi } from "@/lib/projects/calendar-date";
 import {
@@ -30,6 +34,7 @@ import {
   getTaskStatusLabel,
   getTaskStatusStyle,
 } from "@/lib/projects/map-stages";
+import { canDeleteProject } from "@/lib/projects/permissions";
 import { queryKeys } from "@/lib/query/keys";
 import { resolveTaskEndDateIso } from "@/lib/tasks/task-dates";
 import type { HistoricalGalleryItem } from "@/types/project-hub";
@@ -168,6 +173,7 @@ const EMPTY_GALLERY_FILES: ProjectFile[] = [];
 
 export function HistoricalProjectDetail({ projectId }: { projectId: string }) {
   const authDisabled = isAuthDisabled();
+  const { user } = useAuth();
   const { project: apiProject, isLoading, error } = useProject(projectId);
   const { folderTree, getDownloadUrl } = useProjectFiles(projectId);
   const { tasks: stageTasks, isLoading: stagesLoading } = useProjectTaskables(
@@ -177,6 +183,10 @@ export function HistoricalProjectDetail({ projectId }: { projectId: string }) {
   );
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [fileGallery, setFileGallery] = useState<HistoricalGalleryItem[]>([]);
+  const [deleteHover, setDeleteHover] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const orgRole = toSidebarRole(user?.roles ? getPrimaryRole(user.roles) : null);
+  const canDelete = !authDisabled && Boolean(apiProject) && canDeleteProject(orgRole);
 
   const {
     data: projectMembers = [],
@@ -365,10 +375,34 @@ export function HistoricalProjectDetail({ projectId }: { projectId: string }) {
             </span>
           </div>
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-[20px] bg-[#DCFCE7] px-4 py-2 text-xs font-semibold text-[#3FA66B] neu-raised">
-          <MaterialIcon name="done_all" size={15} />
-          Completed
-        </span>
+        <div className="flex shrink-0 items-center gap-2.5">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-[20px] bg-[#DCFCE7] px-4 py-2 text-xs font-semibold text-[#3FA66B] neu-raised">
+            <MaterialIcon name="done_all" size={15} />
+            Completed
+          </span>
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => setShowDeleteModal(true)}
+              onMouseEnter={() => setDeleteHover(true)}
+              onMouseLeave={() => setDeleteHover(false)}
+              aria-label="Delete project"
+              title="Delete project"
+              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-none transition-all duration-150"
+              style={{
+                background: deleteHover ? "#FEE2E2" : "#fff",
+                boxShadow: "var(--neu-raised)",
+              }}
+            >
+              <MaterialIcon
+                name="delete"
+                outlined
+                size={18}
+                className={deleteHover ? "text-[#DC2626]" : "text-[var(--figma-gray500)]"}
+              />
+            </button>
+          )}
+        </div>
       </div>
 
       {detailItems.length > 0 ? (
@@ -602,6 +636,13 @@ export function HistoricalProjectDetail({ projectId }: { projectId: string }) {
             )}
           </div>
         </div>
+      )}
+      {showDeleteModal && apiProject && (
+        <DeleteProjectModal
+          project={apiProject}
+          redirectTo={`${NAV_ROUTES.projects}?tab=historical`}
+          onClose={() => setShowDeleteModal(false)}
+        />
       )}
     </div>
   );

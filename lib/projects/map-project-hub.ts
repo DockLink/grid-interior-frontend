@@ -88,9 +88,39 @@ export function resolveCurrentPhase(
   return stageToPhase(currentStage);
 }
 
-export function mapProjectCardToActiveView(card: ProjectCardView): ActiveProjectView {
-  const phase = stageToPhase(card.currentStage);
+/** True when every phase in PHASES has a matching STAGE taskable marked COMPLETED. */
+export function areAllPhasesCompleted(
+  stages?: { title?: string | null; status?: string | null }[],
+): boolean {
+  if (!stages?.length) return false;
+  let matchedCount = 0;
+  for (const phase of PHASES) {
+    const needle = phase.toLowerCase();
+    const stage =
+      stages.find((t) => (t.title ?? "").trim().toLowerCase() === needle) ??
+      stages.find((t) => (t.title ?? "").toLowerCase().includes(needle));
+    if (!stage) continue;
+    matchedCount += 1;
+    if (stage.status !== "COMPLETED") return false;
+  }
+  return matchedCount === PHASES.length;
+}
+
+export function mapProjectCardToActiveView(
+  card: ProjectCardView,
+  options?: {
+    stages?: { title?: string | null; status?: string | null }[];
+    endedAfterBoq?: boolean;
+  },
+): ActiveProjectView {
+  const phase = options?.stages?.length
+    ? resolveCurrentPhase(card.currentStage, options.stages)
+    : stageToPhase(card.currentStage);
   const createdAt = formatProjectStartDate(card.created_at);
+  const isCompleted =
+    card.status !== "Active" ||
+    Boolean(options?.endedAfterBoq) ||
+    areAllPhasesCompleted(options?.stages);
   return {
     id: card.id,
     name: card.name,
@@ -98,12 +128,16 @@ export function mapProjectCardToActiveView(card: ProjectCardView): ActiveProject
     clientName: card.client,
     phase,
     phaseIndex: phaseIndex(phase),
-    status: card.status === "Active" ? "In Progress" : "Completed",
-    progress: resolveProjectProgress({
-      apiCompletion: card.completion,
-      currentStage: card.currentStage,
-      projectStatus: card.status,
-    }),
+    status: isCompleted ? "Completed" : "In Progress",
+    progress: isCompleted
+      ? 100
+      : resolveProjectProgress({
+          apiCompletion: card.completion,
+          currentStage: card.currentStage,
+          projectStatus: card.status,
+          stages: options?.stages,
+          endedAfterBoq: options?.endedAfterBoq,
+        }),
     nextDeadline: card.updatedAt ?? "—",
     teamIds: [],
     startDate: card.startDate ?? "—",

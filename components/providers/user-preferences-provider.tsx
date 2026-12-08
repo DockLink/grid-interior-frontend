@@ -23,15 +23,16 @@ import {
   mergeEffectivePreferences,
   mergeUserPreferences,
 } from "@/lib/theme/preferences";
+import {
+  APPEARANCE_POLL_MS,
+  APPEARANCE_STALE_ON_VISIBLE_MS,
+  appearanceFromBroadcast,
+  POLL_TOLERANCE_MS,
+  shouldRefreshAppearance,
+} from "@/lib/theme/appearance-refresh";
 import type { AppAppearanceSettings } from "@/types/app-settings";
 import type { User, UserPreferences } from "@/types/users";
 
-/** Background check for org-wide theme/branding changes (rare). */
-const APPEARANCE_POLL_MS = 10 * 60_000;
-/** On returning to the tab, refetch only if the last fetch is older than this. */
-const APPEARANCE_STALE_ON_VISIBLE_MS = 5 * 60_000;
-/** Timer drift allowance so a due refresh is not skipped for a whole tick. */
-const POLL_TOLERANCE_MS = 2_000;
 /** Same-browser tabs share saved appearance instantly through this channel. */
 const APPEARANCE_CHANNEL = "grid:app-appearance";
 /** Identifies this tab so it ignores its own broadcast. */
@@ -198,9 +199,15 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
     if (!isAuthenticated || isAuthDisabled()) return;
 
     const refreshIfStale = (minAgeMs: number) => {
-      if (pollingPausedRef.current || isTabHidden() || inFlightRef.current) return;
-      if (Date.now() - lastFetchedAtRef.current < minAgeMs) return;
-      void refreshAppAppearance().catch(() => undefined);
+      const due = shouldRefreshAppearance({
+        paused: pollingPausedRef.current,
+        hidden: isTabHidden(),
+        inFlight: inFlightRef.current !== null,
+        now: Date.now(),
+        lastFetchedAt: lastFetchedAtRef.current,
+        minAgeMs,
+      });
+      if (due) void refreshAppAppearance().catch(() => undefined);
     };
 
     const intervalId = window.setInterval(() => {
@@ -215,14 +222,11 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
     const channel = openAppearanceChannel();
     if (channel) {
       channel.onmessage = (event: MessageEvent) => {
-        if (pollingPausedRef.current) return;
-        const data = event.data as
-          | { appearance?: AppAppearanceSettings; sourceTabId?: string }
-          | null;
-        if (!data?.appearance || data.sourceTabId === TAB_ID) return;
+        const appearance = appearanceFromBroadcast(event.data, TAB_ID, pollingPausedRef.current);
+        if (!appearance) return;
         lastFetchedAtRef.current = Date.now();
         appearanceLoadedRef.current = true;
-        applyEffective(mergeAppAppearance(data.appearance), storedPrefsRef.current);
+        applyEffective(mergeAppAppearance(appearance), storedPrefsRef.current);
       };
     }
 

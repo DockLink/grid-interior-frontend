@@ -276,7 +276,7 @@ function resolvePhaseDates(
     phase.startDate || addCalendarDays(projectStartIso, phase.startWeek * 7);
   let end = phase.endDate || addCalendarDays(start, Math.max(1, phase.durationWeeks) * 7);
   if (!start || !end) return null;
-  if (end <= start) end = addCalendarDays(start, 1);
+  if (end < start) end = start;
   return { start, end };
 }
 
@@ -449,7 +449,7 @@ function GanttChart() {
       }
       return;
     }
-    const nextEnd = end <= start ? addCalendarDays(start, 1) : end;
+    const nextEnd = end < start ? start : end;
     const prev = resolvePhaseDates(phase, projectStartIso);
     setPhases((current) =>
       current.map((item) =>
@@ -486,7 +486,7 @@ function GanttChart() {
       const nextStart =
         mode === "move" ? addCalendarDays(origin.start, deltaDays) : origin.start;
       let nextEnd = addCalendarDays(origin.end, deltaDays);
-      if (nextEnd <= nextStart) nextEnd = addCalendarDays(nextStart, 1);
+      if (nextEnd < nextStart) nextEnd = nextStart;
       setPhases((current) =>
         current.map((item) =>
           item.id === phase.id
@@ -1055,7 +1055,7 @@ function GanttChart() {
                   <input
                     type="date"
                     value={endValue}
-                    min={startValue ? addCalendarDays(startValue, 1) : undefined}
+                    min={startValue || undefined}
                     onChange={(e) => commitPhaseDates(phase, startValue, e.target.value)}
                     style={{
                       width: "100%",

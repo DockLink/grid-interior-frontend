@@ -81,7 +81,7 @@ function resolvePhaseDates(
     phase.endDate ||
     (start ? addCalendarDays(start, Math.max(1, phase.durationWeeks) * 7) : "");
   if (!start || !end) return null;
-  if (end <= start) end = addCalendarDays(start, 1);
+  if (end < start) end = start;
   return { start, end };
 }
 

@@ -14,7 +14,7 @@ import type { ProjectLinksApi } from "@/types/project-links";
 const RAW_LINKS_STALE_MS = 5 * 60_000;
 
 export function rawProjectLinksKey(projectId: string) {
-  return [...queryKeys.projectLinks.detail(projectId), "raw"] as const;
+  return queryKeys.projectLinks.raw(projectId);
 }
 
 export function fetchRawProjectLinksCached(

@@ -109,12 +109,13 @@ export function resolveProjectProgress(options: {
   projectStatus?: ProjectStatus | "Active" | "Inactive" | null;
   stages?: StageLike[];
   tasks?: TaskLike[];
+  endedAfterBoq?: boolean;
   /** When true, blend task % into the current phase slice (hub overview). */
   blendTasks?: boolean;
 }): number {
   const inactive =
     options.projectStatus === "INACTIVE" || options.projectStatus === "Inactive";
-  if (inactive) return 100;
+  if (inactive || options.endedAfterBoq) return 100;
 
   if (
     typeof options.apiCompletion === "number" &&

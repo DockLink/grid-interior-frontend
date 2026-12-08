@@ -34,6 +34,8 @@ export const queryKeys = {
       ["tasks", "projectAssignee", projectId, userId] as const,
     todays: (scope: string, userId: string, ledProjectIds: string[]) =>
       ["tasks", "todays", scope, userId, ...ledProjectIds.slice().sort()] as const,
+    /** Open TASKs (limit 200) + batch assignees, shared by Today's Tasks and Team. */
+    openWithAssignees: () => ["tasks", "openWithAssignees", 200] as const,
   },
   files: {
     all: ["files"] as const,
@@ -43,6 +45,8 @@ export const queryKeys = {
     recent: (projectId: string, limit?: number) =>
       ["files", "recent", projectId, limit ?? null] as const,
     recentGlobal: (projectIdsKey: string) => ["files", "recentGlobal", projectIdsKey] as const,
+    /** Presigned download URL for one file (cached until shortly before expiry). */
+    downloadUrl: (fileId: string) => ["files", "downloadUrl", fileId] as const,
   },
   minutes: {
     all: ["minutes"] as const,
@@ -102,6 +106,8 @@ export const queryKeys = {
   },
   projectLinks: {
     detail: (projectId: string) => ["projectLinks", projectId] as const,
+    /** Raw API response; under the detail prefix so link invalidations cover it. */
+    raw: (projectId: string) => ["projectLinks", projectId, "raw"] as const,
   },
   boq: {
     all: ["boq"] as const,

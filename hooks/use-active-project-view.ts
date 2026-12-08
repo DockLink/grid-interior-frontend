@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 
 import { useProjectContext } from "@/components/projects/project-context";
+import { useEndedAfterBoq } from "@/hooks/use-execution";
 import { useProjectMembers } from "@/hooks/use-project-members";
 import { useProjectTaskables } from "@/hooks/use-project-taskables";
 import { isAuthDisabled } from "@/lib/auth/dev-bypass";
@@ -29,6 +30,7 @@ export function useActiveProjectView(projectId: string): {
   });
 
   const authDisabled = isAuthDisabled();
+  const { endedAfterBoq } = useEndedAfterBoq(projectId, { enabled: !authDisabled });
 
   const mockProject = useMemo(() => {
     if (!authDisabled) return null;
@@ -54,8 +56,9 @@ export function useActiveProjectView(projectId: string): {
           title: t.title,
         })),
       stages,
+      endedAfterBoq,
     });
-  }, [authDisabled, mockProject, apiProject, members, tasks]);
+  }, [authDisabled, mockProject, apiProject, members, tasks, endedAfterBoq]);
 
   const teamMembers = useMemo(() => {
     if (authDisabled && mockProject) {

@@ -80,7 +80,7 @@ export const PROJECT_SUB_TYPES_BY_MAIN: Record<ProjectMainType, readonly string[
     "Co-working Space",
     "Meeting / Conference Room",
     "Training / Lecture Room",
-    "Executive / Director’s Office",
+    "Executive / Director's Office",
     "Staff / Common Areas",
     "Renovation",
   ],

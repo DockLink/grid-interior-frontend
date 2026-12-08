@@ -144,10 +144,12 @@ function StageCard({
 
 function EndProjectCard({
   ended,
+  disabled,
   onRequestEnd,
   onReopen,
 }: {
   ended: boolean;
+  disabled?: boolean;
   onRequestEnd: () => void;
   onReopen: () => void;
 }) {
@@ -201,16 +203,18 @@ function EndProjectCard({
         {ended ? (
           <button
             type="button"
+            disabled={disabled}
             onClick={onReopen}
-            className="cursor-pointer rounded-full border border-[var(--figma-border)] px-3 py-1 text-[11px] font-medium text-[var(--figma-gray500)] transition-all duration-150 hover:border-[var(--figma-teal)] hover:text-[var(--figma-teal)]"
+            className="cursor-pointer rounded-full border border-[var(--figma-border)] px-3 py-1 text-[11px] font-medium text-[var(--figma-gray500)] transition-all duration-150 hover:border-[var(--figma-teal)] hover:text-[var(--figma-teal)] disabled:cursor-not-allowed disabled:opacity-60"
           >
             Reopen project
           </button>
         ) : (
           <button
             type="button"
+            disabled={disabled}
             onClick={onRequestEnd}
-            className="cursor-pointer rounded-full border px-3 py-1 text-[11px] font-semibold transition-all duration-150"
+            className="cursor-pointer rounded-full border px-3 py-1 text-[11px] font-semibold transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-60"
             style={{
               color: END_ACCENT.color,
               background: END_ACCENT.bg,
@@ -227,10 +231,12 @@ function EndProjectCard({
 
 function EndProjectConfirmModal({
   projectName,
+  isSubmitting,
   onCancel,
   onConfirm,
 }: {
   projectName: string;
+  isSubmitting?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -238,7 +244,9 @@ function EndProjectConfirmModal({
     <div
       className="fixed inset-0 z-[300] flex items-center justify-center p-5 backdrop-blur-[3px]"
       style={{ background: "rgba(27,42,74,0.20)" }}
-      onClick={(e) => e.target === e.currentTarget && onCancel()}
+      onClick={(e) => {
+        if (!isSubmitting && e.target === e.currentTarget) onCancel();
+      }}
     >
       <div
         className="w-full max-w-[440px] rounded-[20px] bg-white px-8 py-7"
@@ -261,15 +269,16 @@ function EndProjectConfirmModal({
           </div>
         </div>
         <div className="flex justify-end gap-2">
-          <OutlineBtn label="Cancel" onClick={onCancel} small />
+          <OutlineBtn label="Cancel" onClick={() => !isSubmitting && onCancel()} small />
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onConfirm}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-3xl border-none px-4 py-[7px] text-xs font-semibold text-white transition-all duration-150"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-3xl border-none px-4 py-[7px] text-xs font-semibold text-white transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-60"
             style={{ background: "linear-gradient(135deg, #92400E, #B45309)" }}
           >
             <MaterialIcon name="stop_circle" outlined size={14} />
-            End project
+            {isSubmitting ? "Ending…" : "End project"}
           </button>
         </div>
       </div>
@@ -301,6 +310,7 @@ export function StagesScreen({
   const {
     endedAfterBoq,
     setEndedAfterBoq,
+    isMutating: isEndingProject,
     isAuthOff: endedAuthOff,
   } = useEndedAfterBoq(project.id);
   const [localOverrides, setLocalOverrides] = useState<
@@ -356,6 +366,36 @@ export function StagesScreen({
       await setTaskableStatus(stage.taskableId, statusToApi(status));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update stage");
+    }
+  }
+
+  async function handleEndProject() {
+    if (endedAuthOff) {
+      setLocalEnded(true);
+      setConfirmEnd(false);
+      toast.success("Project ended and marked as completed");
+      return;
+    }
+    try {
+      await setEndedAfterBoq(true);
+      setConfirmEnd(false);
+      toast.success("Project ended and marked as completed");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to end project");
+    }
+  }
+
+  async function handleReopenProject() {
+    if (endedAuthOff) {
+      setLocalEnded(false);
+      toast.success("Project reopened");
+      return;
+    }
+    try {
+      await setEndedAfterBoq(false);
+      toast.success("Project reopened");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to reopen project");
     }
   }
 
@@ -447,11 +487,9 @@ export function StagesScreen({
             {stage.phase === "Detail Drawings" && (
               <EndProjectCard
                 ended={projectEnded}
+                disabled={isEndingProject}
                 onRequestEnd={() => setConfirmEnd(true)}
-                onReopen={() => {
-                  if (endedAuthOff) setLocalEnded(false);
-                  else void setEndedAfterBoq(false);
-                }}
+                onReopen={() => void handleReopenProject()}
               />
             )}
           </div>
@@ -461,12 +499,9 @@ export function StagesScreen({
       {confirmEnd && (
         <EndProjectConfirmModal
           projectName={project.name}
+          isSubmitting={isEndingProject}
           onCancel={() => setConfirmEnd(false)}
-          onConfirm={() => {
-            if (endedAuthOff) setLocalEnded(true);
-            else void setEndedAfterBoq(true);
-            setConfirmEnd(false);
-          }}
+          onConfirm={() => void handleEndProject()}
         />
       )}
     </div>
